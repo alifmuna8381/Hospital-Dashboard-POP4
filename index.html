@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>🏥 Hospital Ward Dashboard</title>
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;700;900&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+  <!-- Socket.io client -->
+  <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+  <!-- ONNX Runtime Web for YOLOv8/Pose -->
+  <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.16.3/dist/ort.min.js"></script>
+  <!-- MediaPipe Pose -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js" crossorigin="anonymous"></script>
+</head>
+<body>
+  <div class="app-shell">
+    
+    <!-- ═══ HEADER ═════════════════════════════════════════ -->
+    <header class="topbar">
+      <div class="header-logo">
+        <div class="pulse-dot" id="pulse-dot"></div>
+        <h1>Ward Patrol <span class="accent-text">Pro</span></h1>
+        <span class="subtitle">Intelligent Patient Monitoring System</span>
+      </div>
+      <div class="header-right">
+        <div class="connection-hud">
+          <span id="conn-label" class="status-badge offline">BOARD OFFLINE</span>
+          <span class="host-label">192.168.36.134</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- ═══ MAIN LAYOUT ════════════════════════════════════ -->
+    <div class="cockpit-grid">
+      
+      <!-- LEFT PANEL: Controls & Settings -->
+      <aside class="panel left-panel">
+        
+        <!-- Primary Action -->
+        <div class="card master-card">
+          <button id="btn-master" class="btn btn-master-off">
+            <span class="icon">🔒</span> START PATROL
+          </button>
+        </div>
+
+        <!-- EMR Form -->
+        <div class="card">
+          <div class="panel-header">
+            <h3>👨‍⚕️ Patient Info (EMR)</h3>
+          </div>
+          <div class="patient-profile-section">
+            <div class="form-group row-align">
+              <label>Bed Number</label>
+              <select id="bedSelector" class="input-field select-compact">
+                <option value="1">Bed 1</option>
+                <option value="2">Bed 2</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <input type="text" id="patientNameInput" class="input-field input-compact" placeholder="Patient Name" />
+            </div>
+            <div class="form-group row-toggle">
+              <div class="toggle-info">
+                <strong>Leg Injury</strong>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="legInjuryCheckbox" />
+                <span class="slider-toggle"></span>
+              </label>
+            </div>
+            <div class="form-group row-toggle">
+              <div class="toggle-info">
+                <strong>Active Scan</strong>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="bedActiveCheckbox" checked />
+                <span class="slider-toggle"></span>
+              </label>
+            </div>
+            <button id="btnSavePatientInfo" class="btn btn-primary btn-compact">💾 Save EMR</button>
+          </div>
+        </div>
+
+        <!-- Collapsible Settings -->
+        <div class="card settings-card">
+          <details>
+            <summary class="settings-summary">
+              <h3>⚙️ Advanced Settings</h3>
+              <span class="chevron">▼</span>
+            </summary>
+            <div class="settings-content">
+              <div class="settings-section">
+                <label>Adjust Speed</label>
+                <div class="speed-control-group">
+                  <button id="btn-speed-slow" class="btn btn-speed">Slow (120)</button>
+                  <button id="btn-speed-med" class="btn btn-speed">Med (185)</button>
+                  <button id="btn-speed-fast" class="btn btn-speed active">Fast (255)</button>
+                </div>
+              </div>
+              
+              <div class="settings-section">
+                <div class="flex-between">
+                  <label>Turn Duration (90°)</label>
+                  <strong id="turnDurationVal" class="val-text">1.40s</strong>
+                </div>
+                <input type="range" id="turnDurationSlider" min="0.4" max="3.5" step="0.05" value="1.40" class="slider" />
+              </div>
+
+              <div class="settings-section">
+                <button id="btnLoloDebug" class="btn btn-outline btn-compact">
+                  📊 Fluctuation Test
+                </button>
+              </div>
+            </div>
+          </details>
+        </div>
+
+      </aside>
+
+      <!-- CENTER PANEL: Video Feed -->
+      <main class="panel center-panel">
+        
+        <!-- Video Viewport -->
+        <div class="card video-card">
+          
+          <!-- Viewport Header Tabs -->
+          <div class="viewport-header flex-between" style="padding-bottom: 8px;">
+            <h3 style="font-size:14px; color:var(--text-main); margin:0; display:flex; align-items:center; gap:6px;">
+              <span class="pulse-dot active" style="width:8px; height:8px;"></span> Live Feed
+            </h3>
+            <div class="view-toggle-group" style="display:flex; gap:4px; background:var(--bg-app); padding:4px; border-radius:8px;">
+              <button id="btnViewLive" class="btn-view active" style="padding:4px 12px; border:none; background:var(--bg-card); border-radius:6px; font-size:12px; font-weight:600; cursor:pointer; box-shadow:var(--shadow-sm); color:var(--primary);">📹 Live Camera</button>
+              <button id="btnViewAI" class="btn-view" style="padding:4px 12px; border:none; background:transparent; border-radius:6px; font-size:12px; font-weight:600; cursor:pointer; color:var(--text-sub);">🤖 AI Vision</button>
+            </div>
+          </div>
+
+          <div class="video-feed" id="video-feed">
+            <div id="loading-overlay" class="loading-overlay">
+              <div class="spinner"></div>
+              <p id="loading-msg">Downloading AI Model...</p>
+              <div class="progress-bar-container">
+                <div id="load-progress" class="progress-bar" style="width: 0%"></div>
+              </div>
+            </div>
+            
+            <img id="boardStreamImg" alt="Camera stream frame" style="display:none;" />
+            <canvas id="displayCanvas" class="det-canvas"></canvas>
+            
+            <div id="no-feed-placeholder" class="no-feed-placeholder">
+              <div class="placeholder-icon">🏨</div>
+              <p>Scanner is OFF — Click START PATROL</p>
+            </div>
+  
+            <div id="hud-state" class="state-hud">IDLE</div>
+          </div>
+
+          <!-- Video Under-HUD (Telemetry & Saline focus) -->
+          <div class="video-footer">
+            <div id="geminiSalineHud" class="saline-mini-hud">
+              <div class="hud-left">
+                <span class="icon-drop">💧</span>
+                <div class="text-group">
+                  <div class="title">
+                    IV Bag Vision
+                    <span id="geminiSalineBadge" class="hud-tag neutral">Ready</span>
+                  </div>
+                  <div id="geminiSalineDesc" class="desc">Will analyze at scan point</div>
+                </div>
+              </div>
+              <div class="hud-right">
+                <div class="progress-track">
+                  <div id="geminiSalineFill" class="progress-fill neutral"></div>
+                </div>
+                <strong id="geminiSalineText" class="val-text">— %</strong>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Patrol Status Bar -->
+        <div class="card status-bar-card">
+          <div class="status-flex">
+            <div class="status-item">
+              <span class="lbl">BED</span>
+              <span id="patrol-active-bed" class="val text-blue">BED —</span>
+            </div>
+            <div class="status-item">
+              <span class="lbl">STEP</span>
+              <span id="patrol-step-num" class="val text-orange">STEP —</span>
+            </div>
+            <div class="status-item flex-grow">
+              <span class="lbl">MESSAGE</span>
+              <span id="patrol-hud-msg" class="val-desc">Standby</span>
+            </div>
+            <!-- Car Top-View Telemetry -->
+            <div class="car-telemetry">
+              <div class="car-body">
+                <div class="wheel lf" id="m-lf"><span class="w-val" id="mv-lf">0</span></div>
+                <div class="wheel rf" id="m-rf"><span class="w-val" id="mv-rf">0</span></div>
+                <div class="wheel lr" id="m-lr"><span class="w-val" id="mv-lr">0</span></div>
+                <div class="wheel rr" id="m-rr"><span class="w-val" id="mv-rr">0</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </main>
+
+      <!-- RIGHT PANEL: Bed Monitoring & Logs -->
+      <aside class="panel right-panel">
+        
+        <div class="panel-header flex-between">
+          <h3>🛏️ Bed Monitor</h3>
+          <button id="btnResetAll" class="btn-text text-danger">Reset Alarms</button>
+        </div>
+
+        <!-- Consolidated Bed Cards (Beds 1-2) -->
+        <div class="beds-monitor-list">
+          
+          <!-- Bed 1 Card -->
+          <div class="card bed-status-card" id="ward-alarm-card-1">
+            <div class="card-top flex-between">
+              <div class="bed-title">Bed 1</div>
+              <span class="alarm-card-badge normal" id="alarm-badge-1">Normal</span>
+            </div>
+            <div class="patient-name" id="alarm-name-1">Patient: —</div>
+            
+            <div class="divider-light"></div>
+            
+            <div class="status-row flex-between">
+              <span class="lbl">Patient Status:</span>
+              <div id="alarm-details-1" class="val text-green">✅ Safe</div>
+            </div>
+            
+            <div class="status-row flex-between mt-2">
+              <span class="lbl">Saline Level:</span>
+              <span class="alarm-card-badge normal-light" id="lolo-badge-1">Waiting</span>
+            </div>
+            <div class="saline-bar-row">
+              <div class="progress-track">
+                <div id="lolo-bar-1" class="progress-fill blue" style="width:0%"></div>
+              </div>
+              <strong id="lolo-vol-1" class="val-text text-blue">— ml</strong>
+            </div>
+          </div>
+
+          <!-- Bed 2 Card -->
+          <div class="card bed-status-card" id="ward-alarm-card-2">
+            <div class="card-top flex-between">
+              <div class="bed-title">Bed 2</div>
+              <span class="alarm-card-badge normal" id="alarm-badge-2">Normal</span>
+            </div>
+            <div class="patient-name" id="alarm-name-2">Patient: —</div>
+            
+            <div class="divider-light"></div>
+            
+            <div class="status-row flex-between">
+              <span class="lbl">Patient Status:</span>
+              <div id="alarm-details-2" class="val text-green">✅ Safe</div>
+            </div>
+            
+            <div class="status-row flex-between mt-2">
+              <span class="lbl">Saline Level:</span>
+              <span class="alarm-card-badge normal-light" id="lolo-badge-2">Waiting</span>
+            </div>
+            <div class="saline-bar-row">
+              <div class="progress-track">
+                <div id="lolo-bar-2" class="progress-fill blue" style="width:0%"></div>
+              </div>
+              <strong id="lolo-vol-2" class="val-text text-blue">— ml</strong>
+            </div>
+          </div>
+
+          <!-- Note: Beds 3 and 4 saline trackers are hidden in UI since bedsConfig only handles 2 beds currently, 
+               but we provide hidden DOM elements for app.js compatibility if it expects them -->
+          <div style="display:none;">
+            <div id="lolo-badge-3"></div><div id="lolo-bar-3"></div><div id="lolo-vol-3"></div>
+            <div id="lolo-badge-4"></div><div id="lolo-bar-4"></div><div id="lolo-vol-4"></div>
+            <div id="beds-list-grid"></div> <!-- Old left sidebar grid, hidden here so app.js doesn't crash on append -->
+          </div>
+          
+        </div>
+
+        <!-- Sonar (Compact) -->
+        <div class="card mt-4">
+          <div class="panel-header"><h3>🔊 Sonar Proximity</h3></div>
+          <div class="sonar-widget">
+            <div class="progress-track">
+              <div id="sonar-bar" class="progress-fill blue" style="width:0%"></div>
+            </div>
+            <span class="val-text" id="sonar-val">— cm</span>
+          </div>
+        </div>
+
+        <!-- Event Logs -->
+        <div class="card mt-4 log-card">
+          <div class="panel-header">
+            <h3>📋 System Logs</h3>
+          </div>
+          <div id="event-log" class="event-log"></div>
+        </div>
+
+      </aside>
+    </div>
+  </div>
+
+  <!-- Emergency Modal -->
+  <div id="emergency-modal" class="modal-overlay" style="display:none;">
+    <div class="modal-content danger">
+      <div class="modal-icon">🚨</div>
+      <h2 id="emergency-modal-title">Emergency Alert</h2>
+      <p id="emergency-modal-body">An anomaly was detected!</p>
+      <div class="modal-highlight" id="emergency-patient-name">Patient: —</div>
+      <button id="btn-mute-alarm" class="btn btn-danger mt-4 w-full">
+        🔕 Mute Alarm
+      </button>
+    </div>
+  </div>
+
+  <!-- Fluctuation Debug Modal -->
+  <div id="fluctuation-modal" class="modal-overlay" style="display:none;">
+    <div class="modal-content info">
+      <h2 class="text-blue">📊 Saline Fluctuation Check</h2>
+      <p class="text-sub">Analyzes the last 20 readings for instability.</p>
+      
+      <div class="fluc-grid">
+        <div class="fluc-box">
+          <div class="lbl">Max</div>
+          <strong id="fluc-max" class="text-red">—</strong>
+        </div>
+        <div class="fluc-box">
+          <div class="lbl">Min</div>
+          <strong id="fluc-min" class="text-blue">—</strong>
+        </div>
+        <div class="fluc-box">
+          <div class="lbl">Diff</div>
+          <strong id="fluc-diff" class="text-orange">—</strong>
+        </div>
+      </div>
+      
+      <div id="fluc-history-box" class="fluc-history">Waiting for data...</div>
+      <div id="fluc-status" class="fluc-status-banner">Collecting...</div>
+      
+      <button id="btn-close-fluc" class="btn btn-secondary w-full">Close Window</button>
+    </div>
+  </div>
+
+  <input type="hidden" id="modelUrlInput" value="" />
+  <script src="app.js"></script>
+</body>
+</html>
